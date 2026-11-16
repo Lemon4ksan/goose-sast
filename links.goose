@@ -7,7 +7,12 @@ import os;
 
 // The C call. It gives 1 for a link, 0 for anything else and -1 when
 // it cannot tell.
-extern "gs_sast_is_link" fn c_is_link(path: const u8[:]) -> i64;
+extern fn gs_sast_is_link(path: const u8[:]) -> i64;
+
+// The wrapper keeps the name that the callers of the package use.
+fn c_is_link(path: const u8[:]) -> i64 {
+    return gs_sast_is_link(path);
+}
 
 // path_is_link reports whether the path is a symbolic link. A call
 // that cannot tell counts as a link, so the walk never reads a path
@@ -18,7 +23,12 @@ fn path_is_link(path: const u8[:]) -> bool {
 
 // The C call that gives the size of a regular file. It gives -1 for a
 // directory, a pipe, a device and a path that does not exist.
-extern "gs_sast_regular_size" fn c_regular_size(path: const u8[:]) -> i64;
+extern fn gs_sast_regular_size(path: const u8[:]) -> i64;
+
+// The wrapper keeps the name that the callers of the package use.
+fn c_regular_size(path: const u8[:]) -> i64 {
+    return gs_sast_regular_size(path);
+}
 
 // read_bounded reads a regular file of at most max bytes into the
 // buffer. It gives false for a pipe, a device, a directory, a file that
