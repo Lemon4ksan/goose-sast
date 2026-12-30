@@ -89,6 +89,59 @@ fn shape_after_ok(src: const u8[:], e: i64, row: i64) -> bool {
     return !(row == 2 && src[e] == 95);
 }
 
+// shape_b64 reports whether the byte is a PEM base64 alphabet byte.
+fn shape_b64(b: u8) -> bool {
+    return shape_alnum(b) || b == 43 || b == 47 || b == 61;
+}
+
+// has_b64_run reports whether src[from..to] holds at least min_len
+// contiguous base64 bytes.
+fn has_b64_run(src: const u8[:], from: i64, to: i64, min_len: i64) -> bool {
+    var run: i64 = 0;
+    var i = from;
+    while i < to {
+        if shape_b64(src[i]) {
+            run = run + 1;
+            if run >= min_len { return true; }
+        } else {
+            run = 0;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+// s104_is_doc_comment reports whether an S104 match at src[s..e] sits
+// inside a `//` doc comment with no base64 key body on the same line
+// or the next three comment lines.
+fn s104_is_doc_comment(src: const u8[:], s: i64, e: i64) -> bool {
+    var ls = s;
+    while ls > 0 && src[ls - 1] != 10 { ls = ls - 1; }
+    var p = ls;
+    while p < s && (src[p] == 32 || src[p] == 9) { p = p + 1; }
+    if !(p + 1 < s && src[p] == 47 && src[p + 1] == 47) {
+        return false;
+    }
+    var le = e;
+    while le < src.len && src[le] != 10 { le = le + 1; }
+    // A single-line commented PEM key carrying a base64 body still reports.
+    if has_b64_run(src, e, le, 32) { return false; }
+    // A multi-line commented PEM block carrying base64 key lines still reports.
+    var pos = le;
+    var lines_checked: i64 = 0;
+    while pos < src.len && lines_checked < 3 {
+        if src[pos] == 10 { pos = pos + 1; }
+        let nl_start = pos;
+        while pos < src.len && src[pos] != 10 { pos = pos + 1; }
+        var q = nl_start;
+        while q < pos && (src[q] == 32 || src[q] == 9) { q = q + 1; }
+        if !(q + 1 < pos && src[q] == 47 && src[q + 1] == 47) { break; }
+        if has_b64_run(src, q + 2, pos, 32) { return false; }
+        lines_checked = lines_checked + 1;
+    }
+    return true;
+}
+
 // rule_shapes scans one file and adds the findings of the four rules to
 // out. It gives the count it added. The count stops at MAX_FILE_MATCHES.
 fn rule_shapes(src: const u8[:], file_idx: i64, out: Finding[>..]&) -> i64 {
@@ -102,7 +155,8 @@ fn rule_shapes(src: const u8[:], file_idx: i64, out: Finding[>..]&) -> i64 {
         let this_row = row;
         let idx = shape_rule[shape_owner(row)];
         regex::each_match(rx, src) { s, e =>
-            if found < MAX_FILE_MATCHES && shape_after_ok(src, e, this_row) {
+            if found < MAX_FILE_MATCHES && shape_after_ok(src, e, this_row)
+                && !(this_row == 5 && s104_is_doc_comment(src, s, e)) {
                 let line, col = nl_pos(s + skip);
                 rep(out, idx, file_idx, line, col);
                 found = found + 1;

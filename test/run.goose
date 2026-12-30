@@ -10,6 +10,7 @@ import id_site_tests;
 import bidi_marks_tests;
 import reg_must_tests;
 import ledger_tests;
+import fp_regression_tests;
 import sast_checks;
 import os;
 import json;
@@ -23,6 +24,11 @@ fn main() {
     bidi_marks_tests::bidi_marks_tests();
     reg_must_tests::reg_must_tests();
     ledger_tests::ledger_tests();
+    fp_regression_tests::fp_regression_tests();
+    if sast_checks::fails > 0 {
+        print("FAILED: ", sast_checks::fails, " check(s)");
+        return 1;
+    }
     print("all tests passed");
     return 0;
 }

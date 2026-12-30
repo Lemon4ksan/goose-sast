@@ -47,21 +47,37 @@ const SECRET_NONE: i64 = 0;
 const SECRET_WEAK: i64 = 1;
 const SECRET_STRONG: i64 = 2;
 
+// cred_starts_with reports whether s starts with prefix.
+fn cred_starts_with(s: const u8[:], prefix: const u8[:]) -> bool {
+    if s.len < prefix.len { return false; }
+    return s[0..prefix.len] == prefix;
+}
+
 // secret_class gives the class of a name. The name is lowercased and
 // read as a substring, as the rule did before. The strong list is
 // checked first, so the name password is strong and the name bypass is
-// weak. The name key is no name of a credential.
+// weak. The name key is no name of a credential. Non-credential
+// predicate and protocol constant names (is_*, has_*, header_*,
+// scheme_*, err_*, *_err_*, *_header, *_scheme, *_flag) return none.
 fn secret_class(name: const u8[:]) -> i64 {
     var low: u8[>..] = [];
     lower_of(name, low);
-    if has_word(low[..], "password") || has_word(low[..], "passwd")
-        || has_word(low[..], "passphrase") || has_word(low[..], "secret")
-        || has_word(low[..], "token") || has_word(low[..], "apikey")
-        || has_word(low[..], "api_key") || has_word(low[..], "privatekey")
-        || has_word(low[..], "private_key") {
+    let s = low[..];
+    if cred_starts_with(s, "is_") || cred_starts_with(s, "has_")
+        || cred_starts_with(s, "header_") || cred_starts_with(s, "scheme_")
+        || cred_starts_with(s, "err_") || has_word(s, "_err_")
+        || ends_with(s, "_header") || ends_with(s, "_scheme")
+        || ends_with(s, "_flag") {
+        return SECRET_NONE;
+    }
+    if has_word(s, "password") || has_word(s, "passwd")
+        || has_word(s, "passphrase") || has_word(s, "secret")
+        || has_word(s, "token") || has_word(s, "apikey")
+        || has_word(s, "api_key") || has_word(s, "privatekey")
+        || has_word(s, "private_key") {
         return SECRET_STRONG;
     }
-    if has_word(low[..], "pass") || has_word(low[..], "pwd") {
+    if has_word(s, "pass") || has_word(s, "pwd") {
         return SECRET_WEAK;
     }
     return SECRET_NONE;
@@ -94,9 +110,47 @@ fn secret_literal(body: const u8[:], class: i64) -> bool {
     return distinct;
 }
 
-// rule_cred runs G101: a string literal bound to a secret-named name.
-// The name and the literal must sit on the same line, so a secret name
-// of one function does not match a literal of another.
+// is_assign_eq reports whether token k is a standalone '=' assignment
+// operator (not part of ==, !=, <=, >=, or =>).
+fn is_assign_eq(src: const u8[:], k: i64) -> bool {
+    if k < 0 || k >= tk_count || tk_kind[k] != TK_OTHER || tok_of(src, k) != "=" {
+        return false;
+    }
+    if k > 0 && tk_kind[k - 1] == TK_OTHER && tk_end[k - 1] == tk_start[k] {
+        let prev = tok_of(src, k - 1);
+        if prev == "=" || prev == "!" || prev == "<" || prev == ">" {
+            return false;
+        }
+    }
+    if k + 1 < tk_count && tk_kind[k + 1] == TK_OTHER && tk_start[k + 1] == tk_end[k] {
+        let next = tok_of(src, k + 1);
+        if next == "=" || next == ">" {
+            return false;
+        }
+    }
+    return true;
+}
+
+// is_single_colon reports whether token k is a standalone ':' (not '::').
+fn is_single_colon(src: const u8[:], k: i64) -> bool {
+    if k < 0 || k >= tk_count || tk_kind[k] != TK_OTHER || tok_of(src, k) != ":" {
+        return false;
+    }
+    if k > 0 && tk_kind[k - 1] == TK_OTHER && tk_end[k - 1] == tk_start[k]
+        && tok_of(src, k - 1) == ":" {
+        return false;
+    }
+    if k + 1 < tk_count && tk_kind[k + 1] == TK_OTHER && tk_start[k + 1] == tk_end[k]
+        && tok_of(src, k + 1) == ":" {
+        return false;
+    }
+    return true;
+}
+
+// rule_cred runs G101: a direct string literal bound to a secret-named
+// variable, constant, or struct field on the same line. Comparisons
+// (==, !=, =>), module qualifiers (::), and function-call arguments do
+// not count as bindings.
 fn rule_cred(src: const u8[:], file_idx: i64, out: Finding[>..]&) {
     let g101 = reg_must("G101");
     var i: i64 = 0;
@@ -104,32 +158,49 @@ fn rule_cred(src: const u8[:], file_idx: i64, out: Finding[>..]&) {
         if tk_kind[i] == TK_IDENT {
             let class = secret_class(tok_of(src, i));
             if class != SECRET_NONE {
-                // The name is bound by an = or a : and takes a literal.
-                var k = i + 1;
-                var bound = false;
-                while k < tk_count && tk_line[k] == tk_line[i] {
-                    if tk_kind[k] == TK_OTHER
-                        && (tok_of(src, k) == "=" || tok_of(src, k) == ":") {
-                        bound = true;
-                        break;
-                    }
-                    k = k + 1;
-                }
-                if bound {
-                    var m = k + 1;
-                    while m < tk_count && tk_line[m] == tk_line[i] {
-                        if tk_kind[m] == TK_STRING {
-                            let lit = tok_of(src, m);
-                            if lit.len > 2 {
-                                let body = lit[1..lit.len - 1];
-                                if secret_literal(body, class) {
-                                    rep(out, g101, file_idx, tk_line[i], tok_col_of(src, tk_start[i]));
+                let line = tk_line[i];
+                let next = i + 1;
+                var val: i64 = -1;
+                if next < tk_count && tk_line[next] == line {
+                    if is_assign_eq(src, next) {
+                        val = next + 1;
+                    } else if is_single_colon(src, next) {
+                        if next + 1 < tk_count && tk_line[next + 1] == line
+                            && tk_kind[next + 1] == TK_STRING {
+                            // Struct field literal: secret: "value"
+                            val = next + 1;
+                        } else {
+                            // Typed binding: const secret: const u8[:] = "value"
+                            var k = next + 1;
+                            while k < tk_count && tk_line[k] == line {
+                                if is_assign_eq(src, k) {
+                                    val = k + 1;
+                                    break;
                                 }
+                                if tk_kind[k] == TK_OTHER {
+                                    let t = tok_of(src, k);
+                                    if t == "(" || t == ")" || t == "{" || t == "}"
+                                        || t == ";" || t == "," {
+                                        break;
+                                    }
+                                }
+                                k = k + 1;
                             }
-                            break;
                         }
-                        if tk_kind[m] == TK_OTHER && tok_of(src, m) == ")" { break; }
-                        m = m + 1;
+                    }
+                }
+                while val >= 0 && val < tk_count && tk_line[val] == line
+                    && tk_kind[val] == TK_OTHER && tok_of(src, val) == "(" {
+                    val = val + 1;
+                }
+                if val >= 0 && val < tk_count && tk_line[val] == line
+                    && tk_kind[val] == TK_STRING {
+                    let lit = tok_of(src, val);
+                    if lit.len > 2 {
+                        let body = lit[1..lit.len - 1];
+                        if secret_literal(body, class) {
+                            rep(out, g101, file_idx, line, tok_col_of(src, tk_start[i]));
+                        }
                     }
                 }
             }

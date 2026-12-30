@@ -68,7 +68,7 @@ fn docs_ensure() {
             "listen(\"0.0.0.0\", port);",
             "listen(\"127.0.0.1\", port);",
             "Bind to the loopback address unless the service must serve other hosts. Put a firewall in front of a public bind.");
-    doc_put("G109", "A cast to a smaller integer type drops the high bits without a warning. A length or an index that wraps can pass a size check and then overflow a buffer. The rule flags the forced narrowing cast.",
+    doc_put("G109", "A cast to a smaller integer type drops the high bits without a warning. A length or an index that wraps can pass a size check and then overflow a buffer. The rule flags the forced narrowing cast. The rule is in the strict profile, because systems code uses explicit casts.",
             "let c = x as! i8;",
             "let c = checked_narrow(x);",
             "Check the range of the value before the cast. Use a checked conversion that fails when the value does not fit.");
@@ -225,8 +225,8 @@ fn docs_ensure() {
             "{\"licenses\": {\"allow\": [\"MIT\", \"BSD\"]}}",
             "Replace the dependency or ask the owner for a licence that the policy allows.");
     doc_put("SOURCE", "The policy file lists the organizations that may supply a dependency. A package from another source gives this finding. This stops a package that an unknown party publishes.",
-            "{\"sources\": {\"allow\": [\"rekanalar\"]}}",
-            "{\"sources\": {\"allow\": [\"rekanalar\", \"mylab\"]}}",
+            "{\"sources\": {\"allow\": [\"Lemon4ksan\"]}}",
+            "{\"sources\": {\"allow\": [\"Lemon4ksan\", \"mylab\"]}}",
             "Use a package from an allowed source, or add the source to the policy after a review.");
     doc_put("ADVISORY", "The advisory file lists known faults of package versions. A dependency in an affected range gives this finding. A known fault is easy for an attacker to use.",
             "{\"advisories\": [{\"id\": \"X-1\", \"package\": \"url\", \"versions\": \"<2.0.0\"}]}",
@@ -253,12 +253,12 @@ fn docs_ensure() {
             "let v = read_key_file(path);",
             "Remove the key from the source and replace the key pair. Load keys from a file with tight permissions.");
     doc_put("PIN", "An import names a branch, so the code behind it changes when the owner moves the branch. With the commit rule on, a tag gives this finding too. An owner can move a tag. The next fetch can bring other code into the build.",
-            "import url from \"rekanalar/goose-url@main\";",
-            "import url from \"rekanalar/goose-url@3f2c1a9d4e5b\";",
+            "import url from \"Lemon4ksan/goose-url@main\";",
+            "import url from \"Lemon4ksan/goose-url@3f2c1a9d4e5b\";",
             "Pin the import to a commit. Run goose fetch once and record the commit that you reviewed.");
     doc_put("CPART", "A fetched package holds a C part. Its build runs C code on the machine of the user. A package that the cache lacks also gives this finding, because the check cannot tell.",
             "{\"sources\": {\"report_c_parts\": true}}",
-            "{\"sources\": {\"report_c_parts\": true, \"c_parts_allow\": [\"rekanalar/goose-curl\"]}}",
+            "{\"sources\": {\"report_c_parts\": true, \"c_parts_allow\": [\"Lemon4ksan/goose-wing\"]}}",
             "Read the C code of the package. Add the source to c_parts_allow when you accept it, or use a pure Goose package.");
     doc_exempt("BAN", "the rule reads a policy or an advisory file");
     doc_exempt("LICENSE", "the rule reads a policy or an advisory file");

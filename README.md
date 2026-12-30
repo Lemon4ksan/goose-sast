@@ -1,8 +1,10 @@
 # goose-sast
 
-[![ci](https://github.com/rekanalar/goose-sast/actions/workflows/ci.yml/badge.svg)](https://github.com/rekanalar/goose-sast/actions/workflows/ci.yml)
+[![ci](https://github.com/Lemon4ksan/goose-sast/actions/workflows/ci.yml/badge.svg)](https://github.com/Lemon4ksan/goose-sast/actions/workflows/ci.yml)
 
 A security linter for Goose: source rules, dependency policy checks and advisory checks.
+
+Maintained by Lemon4ksan (originally created by Jim Geovedi in `rekanalar/goose-sast` under the MIT License).
 
 The package is a library and a command. The library scans a text or a tree and gives the findings as values. The `sast` command prints them and sets the exit code. Each finding holds a rule ID, a severity, a confidence and a CWE number. It also holds the file, the line, the column and a message.
 
@@ -11,12 +13,12 @@ The package is a library and a command. The library scans a text or a tree and g
 A release holds one binary for each of Linux x64, macOS arm64 and Windows x64. The binary needs no Goose install and no C compiler.
 
 ```sh
-v=v0.16.0
-base=https://github.com/rekanalar/goose-sast/releases/download/$v
+v=v0.1.0
+base=https://github.com/Lemon4ksan/goose-sast/releases/download/$v
 curl -fsSLO $base/sast-linux-x64 -O $base/checksums.txt -O $base/checksums.txt.bundle
 sha256sum -c checksums.txt --ignore-missing
 cosign verify-blob --bundle checksums.txt.bundle checksums.txt \
-  --certificate-identity-regexp '^https://github.com/rekanalar/goose-sast/\.github/workflows/release\.yml@' \
+  --certificate-identity-regexp '^https://github.com/Lemon4ksan/goose-sast/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 chmod +x sast-linux-x64 && ./sast-linux-x64 -version && ./sast-linux-x64 src/
 ```
@@ -27,7 +29,7 @@ Upload the findings to code scanning with a step of six lines:
 
 ```yaml
 - run: |
-    curl -fsSLO https://github.com/rekanalar/goose-sast/releases/download/v0.16.0/sast-linux-x64
+    curl -fsSLO https://github.com/Lemon4ksan/goose-sast/releases/download/v0.1.0/sast-linux-x64
     chmod +x sast-linux-x64 && ./sast-linux-x64 -f sarif -no-fail . > sast.sarif
 - uses: github/codeql-action/upload-sarif@v3
   with: { sarif_file: sast.sarif }
@@ -37,8 +39,8 @@ Run the tool before each commit with a `pre-commit` entry. The hook runs the `sa
 
 ```yaml
 repos:
-  - repo: https://github.com/rekanalar/goose-sast
-    rev: v0.16.0
+  - repo: https://github.com/Lemon4ksan/goose-sast
+    rev: v0.1.0
     hooks:
       - id: goose-sast
 ```
@@ -46,7 +48,7 @@ repos:
 ## Install
 
 ```goose
-import sast from "rekanalar/goose-sast@v0.16.0";
+import sast from "Lemon4ksan/goose-sast@v0.1.0";
 import semver from "rekanalar/goose-semver@v1.0.1";
 ```
 
@@ -65,7 +67,7 @@ sast [flags] <path>
 
 ```goose
 import std;
-import sast from "rekanalar/goose-sast@v0.16.0";
+import sast from "Lemon4ksan/goose-sast@v0.1.0";
 import semver from "rekanalar/goose-semver@v1.0.1";
 
 fn main() {
@@ -220,7 +222,7 @@ A profile names a rule set and a walk policy. Three profiles exist.
 
 | Profile | Rules | Walk |
 |---|---|---|
-| `default` | every rule except G304, G104 and B101 | leaves out the `test` and `examples` directories that it finds |
+| `default` | every rule except G109, G304, G104 and B101 | leaves out the `test` and `examples` directories that it finds |
 | `strict` | every rule | leaves out the `test` and `examples` directories that it finds |
 | `all` | every rule | leaves out nothing |
 
@@ -325,7 +327,7 @@ The rule IDs follow the IDs of `gosec` and `bandit`, with the aliases below. Run
 | G101 (B105, B106, B107) | a credential literal beside a secret-named name; a weak name needs a literal that looks like a credential |
 | G102 (B104) | a bind-all address literal in the call of `listen`, `bind`, `serve` or `accept` |
 | G103 | an `extern` declaration |
-| G109 (G115) | an `as!` cast to a smaller integer |
+| G109 (G115) | an `as!` cast to a smaller integer (strict) |
 | G116 (B613) | a bidirectional control character in the source |
 | G117 | a secret-named value in a JSON writer call |
 | G201, G202 (B608) | a SQL string built from a variable |
@@ -362,7 +364,7 @@ The pin and C part checks run only when `-policy` loads a file. A run without a 
 |---|---|---|
 | `require_commit_pin` | bool | an import must name a commit (7 to 40 lowercase hex bytes) |
 | `report_c_parts` | bool | report each fetched package that holds a C part |
-| `c_parts_allow` | list | import sources without the pin, such as `rekanalar/goose-curl`; at most 1024 names of 256 bytes |
+| `c_parts_allow` | list | import sources without the pin, such as `Lemon4ksan/goose-wing`; at most 1024 names of 256 bytes |
 
 The checks read the cache of fetched packages in `$GOOSE_HOME/pkg`, or in `~/.goose/pkg`. A directory named by the ref holds each tag, branch and commit. The git config of the entry tells a tag from a branch. A C part is a `.build` file with `c_sources` or `cmake_target`, or a `CMakeLists.txt`. cargo-deny `sources` has the same pin rule. No reference tool reports a C build step.
 
@@ -389,7 +391,7 @@ An import with no `@` is a local path, and the checks skip it.
 - The form `":port"` is not read. gosec resolves the call to `net.Listen` with type data. The package has none, so it reads the name of the callee. bandit B104 flags a bare literal, and the package does not copy that.
 - The summary clause counts the directories that the profile left out, not the files. A count of files needs a walk of the directory that the profile meant to skip.
 - The profile reaches the source rules. The dependency rules BAN, LICENSE, SOURCE and ADVISORY read no profile and no `-include` or `-exclude` list.
-- The default profile leaves out G304, G104 and B101. The walk leaves out the `test` and `examples` directories that it finds. A run of an earlier release reported those findings.
+- The default profile leaves out G109, G304, G104 and B101. The walk leaves out the `test` and `examples` directories that it finds. A run of an earlier release reported those findings.
 - The library default changed too: `default_options()` gives the default profile. A caller that needs the old result sets `profile` to `PROFILE_ALL`.
 - Most rules of the references have no Goose surface. The standard library holds no TLS, HTTP, SQL, archive or template code. The package leaves those rules out.
 - The advisory file holds the advisories of Rust packages. No Goose advisory database exists. The package reads the RustSec file format and reports the hits of the package names that match.

@@ -2,8 +2,89 @@
 // asserts, the empty catch bodies and the time limits.
 namespace sast;
 
+// parse_mask_lit gives the non-negative value of a decimal or 0x hex
+// integer literal, or -1 if it does not fit or is not a plain literal.
+fn parse_mask_lit(text: const u8[:]) -> i64 {
+    if text.len == 0 { return -1; }
+    if text.len > 2 && text[0] == 48 && (text[1] == 120 || text[1] == 88) {
+        if text.len > 18 { return -1; }
+        var v: i64 = 0;
+        var i: i64 = 2;
+        while i < text.len {
+            let c = text[i];
+            var d: i64 = -1;
+            if c >= 48 && c <= 57 { d = c - 48; }
+            else if c >= 97 && c <= 102 { d = c - 87; }
+            else if c >= 65 && c <= 70 { d = c - 55; }
+            else { return -1; }
+            if v > 576460752303423487 { return -1; }
+            v = v * 16 + d;
+            i = i + 1;
+        }
+        return v;
+    }
+    if text.len > 18 || !is_number_word(text) { return -1; }
+    return number_value(text);
+}
+
+// target_mask_max gives the maximum non-negative bitmask guaranteed to
+// fit without truncation in the target integer type.
+fn target_mask_max(ty: const u8[:]) -> i64 {
+    if ty == "i8" { return 127; }
+    if ty == "u8" { return 255; }
+    if ty == "i16" { return 32767; }
+    if ty == "u16" { return 65535; }
+    if ty == "i32" { return 2147483647; }
+    if ty == "u32" { return 4294967295; }
+    return -1;
+}
+
+// is_masked_for_target reports whether the expression immediately
+// preceding `as!` at token i is parenthesized with a top-level bitwise
+// AND against a literal mask that fits in ty (e.g. `(x & 0xFF) as! u8`).
+fn is_masked_for_target(src: const u8[:], i: i64, ty: const u8[:]) -> bool {
+    let limit = target_mask_max(ty);
+    if limit < 0 || i <= 3 { return false; }
+    if tk_kind[i - 1] != TK_OTHER || tok_of(src, i - 1) != ")" {
+        return false;
+    }
+    // Check `( ... & <lit> )` or `( <lit> & ... )` at paren depth 1.
+    var depth: i64 = 1;
+    var k = i - 2;
+    while k >= 0 && tk_line[k] >= tk_line[i] - 2 && i - k <= 32 {
+        if tk_kind[k] == TK_OTHER {
+            let t = tok_of(src, k);
+            if t == ")" {
+                depth = depth + 1;
+            } else if t == "(" {
+                depth = depth - 1;
+                if depth == 0 { return false; }
+            } else if depth == 1 && t == "&" {
+                // Reject logical &&.
+                let is_and_and = (k > 0 && tk_kind[k - 1] == TK_OTHER
+                    && tk_end[k - 1] == tk_start[k] && tok_of(src, k - 1) == "&")
+                    || (k + 1 < tk_count && tk_kind[k + 1] == TK_OTHER
+                    && tk_start[k + 1] == tk_end[k] && tok_of(src, k + 1) == "&");
+                if !is_and_and {
+                    if k + 1 < i - 1 && tk_kind[k + 1] == TK_NUMBER {
+                        let m = parse_mask_lit(tok_of(src, k + 1));
+                        if m >= 0 && m <= limit { return true; }
+                    }
+                    if k > 0 && tk_kind[k - 1] == TK_NUMBER {
+                        let m = parse_mask_lit(tok_of(src, k - 1));
+                        if m >= 0 && m <= limit { return true; }
+                    }
+                }
+            }
+        }
+        k = k - 1;
+    }
+    return false;
+}
+
 // rule_cast runs G109: an `as!` cast whose target type is a smaller
-// integer type. G115 is the alias.
+// integer type. G115 is the alias. Expressions explicitly masked to fit
+// the target type (such as `(x & 0xFF) as! u8`) are skipped.
 fn rule_cast(src: const u8[:], file_idx: i64, out: Finding[>..]&) {
     let g109 = reg_must("G109");
     var i: i64 = 0;
@@ -13,8 +94,9 @@ fn rule_cast(src: const u8[:], file_idx: i64, out: Finding[>..]&) {
             && tok_of(src, i + 1) == "!"
             && i + 2 < tk_count && tk_kind[i + 2] == TK_IDENT {
             let ty = tok_of(src, i + 2);
-            if ty == "i8" || ty == "i16" || ty == "i32" || ty == "u8"
-                || ty == "u16" || ty == "u32" {
+            if (ty == "i8" || ty == "i16" || ty == "i32" || ty == "u8"
+                || ty == "u16" || ty == "u32")
+                && !is_masked_for_target(src, i, ty) {
                 rep(out, g109, file_idx, tk_line[i], tok_col_of(src, tk_start[i]));
             }
         }
