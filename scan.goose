@@ -71,8 +71,17 @@ fn supp_list_start(text: const u8[:], at: i64) -> i64 {
     while s < text.len && (text[s] == 32 || text[s] == 9) { s = s + 1; }
     if s >= text.len { return -1; }
     if text[s] == 58 { return s + 1; }
-    if text[s] == 71 || text[s] == 66 { return s; }
+    if text[s] == 71 || text[s] == 66 || text[s] == 83 { return s; }
     return -1;
+}
+
+// supp_word_ok reports whether text[s..e] sits on identifier boundaries,
+// so substrings inside English words such as "nanosecond" do not match
+// "nosec".
+fn supp_word_ok(text: const u8[:], s: i64, e: i64) -> bool {
+    if s > 0 && is_ident_byte(text[s - 1]) { return false; }
+    if e < text.len && is_ident_byte(text[e]) { return false; }
+    return true;
 }
 
 // supp_inline_at gives the place after the word of a same-line
@@ -82,16 +91,19 @@ fn supp_list_start(text: const u8[:], at: i64) -> i64 {
 fn supp_inline_at(text: const u8[:]) -> i64 {
     var i: i64 = 0;
     while i < text.len {
-        if i + 5 <= text.len && text[i..i + 5] == "nosec" {
+        if i + 5 <= text.len && text[i..i + 5] == "nosec"
+            && supp_word_ok(text, i, i + 5) {
             let e = i + 5;
             if !(e + 5 <= text.len && text[e..e + 5] == ":next")
                 && !(e + 6 <= text.len && text[e..e + 6] == ":start")
                 && !(e + 4 <= text.len && text[e..e + 4] == ":end") {
                 return e;
             }
-        } else if i + 4 <= text.len && text[i..i + 4] == "noqa" {
+        } else if i + 4 <= text.len && text[i..i + 4] == "noqa"
+            && supp_word_ok(text, i, i + 4) {
             return i + 4;
-        } else if i + 9 <= text.len && text[i..i + 9] == "nosemgrep" {
+        } else if i + 9 <= text.len && text[i..i + 9] == "nosemgrep"
+            && supp_word_ok(text, i, i + 9) {
             return i + 9;
         }
         i = i + 1;
@@ -104,9 +116,11 @@ fn supp_inline_at(text: const u8[:]) -> i64 {
 fn supp_next_at(text: const u8[:]) -> i64 {
     var i: i64 = 0;
     while i < text.len {
-        if i + 10 <= text.len && text[i..i + 10] == "nosec:next" { return i + 10; }
+        if i + 10 <= text.len && text[i..i + 10] == "nosec:next"
+            && supp_word_ok(text, i, i + 10) { return i + 10; }
         if i + 28 <= text.len
-            && text[i..i + 28] == "goose-sast:disable-next-line" {
+            && text[i..i + 28] == "goose-sast:disable-next-line"
+            && supp_word_ok(text, i, i + 28) {
             return i + 28;
         }
         i = i + 1;

@@ -116,4 +116,14 @@ fn fp_regression_tests() {
         sast_checks::count_rule_profile("let b = (x & 0x1FF) as! u8;\n", "G109", sast::PROFILE_STRICT) == 1,
         "G109 flags mask wider than target type"
     );
+
+    // Suppression word-boundary: "nanoseconds" must not act as "nosec".
+    sast_checks::check(
+        sast_checks::count_rule("let h = md5(x); // 1000 nanoseconds\n", "G401") == 1,
+        "nanoseconds comment does not suppress G401"
+    );
+    sast_checks::check(
+        sast_checks::count_rule("let h = md5(x); // nosec G401 - RFC 7616\n", "G401") == 0,
+        "explicit nosec G401 suppresses G401"
+    );
 }

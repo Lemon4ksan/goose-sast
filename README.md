@@ -4,7 +4,7 @@
 
 A security linter for Goose: source rules, dependency policy checks and advisory checks.
 
-Maintained by Lemon4ksan (originally created by Jim Geovedi in `rekanalar/goose-sast` under the MIT License).
+Maintained by Lemon4ksan under the Apache-2.0 License (see `LICENSE` and `NOTICE`; derived from `rekanalar/goose-sast`, originally created by Jim Geovedi under the MIT License).
 
 The package is a library and a command. The library scans a text or a tree and gives the findings as values. The `sast` command prints them and sets the exit code. Each finding holds a rule ID, a severity, a confidence and a CWE number. It also holds the file, the line, the column and a message.
 
