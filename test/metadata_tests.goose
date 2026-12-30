@@ -5,7 +5,6 @@ import std;
 import os;
 import json;
 import sast from "..";
-import semver from "rekanalar/goose-semver@v1.0.1";
 import sast_checks;
 
 fn metadata_tests() {
@@ -35,14 +34,14 @@ fn metadata_tests() {
         sast_checks::check(sast_checks::shape_free(alltxt[..]), "metadata holds a whole secret shape");
         i = i + 1;
     }
-    sast_checks::check(n == 50, "the registry holds 50 rules");
+    sast_checks::check(n == 58, "the registry holds 58 rules");
 
     // The IDs of this release are pinned.
     var ids: u8[>..] = [];
     i = 0;
     while i < n { ids.push(124); sast_checks::put(ids, sast::reg_id_s[i]); i = i + 1; }
     ids.push(124);
-    sast_checks::check(ids[..] == "|G101|G102|G109|G116|G201|G202|G203|G204|G301|G302|G303|G304|G306|G401|G404|G111|B101|B110|B113|B607|B609|G501|G502|G503|G504|G505|G506|G507|B401|B402|B403|B404|B410|B411|G103|G104|G602|G702|G703|BAN|LICENSE|SOURCE|ADVISORY|G117|S101|S102|S103|S104|PIN|CPART|", "the rule IDs of the release changed");
+    sast_checks::check(ids[..] == "|G101|G102|G109|G116|G201|G202|G203|G204|G301|G302|G303|G304|G306|G401|G404|G111|B101|B110|B113|B607|B609|G501|G502|G503|G504|G505|G506|G507|B401|B402|B403|B404|B410|B411|G103|G104|G602|G702|G703|BAN|LICENSE|SOURCE|ADVISORY|G117|S101|S102|S103|S104|PIN|CPART|GS001|GS002|GS003|GS004|GS005|GS006|GS007|GS008|", "the rule IDs of the release changed");
 
     // The flagged example fires its rule and the clean example does not.
     var exempt_count: i64 = 0;

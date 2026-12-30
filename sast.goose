@@ -23,14 +23,16 @@ import custom;
 import secret_shapes;
 import config;
 import rules_taint;
-import semver from "rekanalar/goose-semver@v1.0.1";
+import rules_goose;
+import rules_ffi;
+import semver;
 import format;
 import baseline;
 import rule_docs;
 
 // The version of the package. The SARIF driver reports it, and the README
 // import line names it.
-const VERSION: const u8[:] = "0.1.0";
+const VERSION: const u8[:] = "0.2.0";
 
 // The severity order. A finding with a lower severity than the option
 // does not print and does not set the exit code.
@@ -50,6 +52,7 @@ const CONF_HIGH: i64 = 3;
 const PROFILE_DEFAULT: i64 = 0;
 const PROFILE_STRICT: i64 = 1;
 const PROFILE_ALL: i64 = 2;
+const PROFILE_WING: i64 = 3;
 
 // The tier of a rule. A rule of the strict tier stays out of the
 // default profile. The include list turns it on again.
@@ -131,6 +134,7 @@ fn opt_reset() {
     incl_end.resize(0, 0);
     paths_at.resize(0, 0);
     paths_end.resize(0, 0);
+    path_rules_reset();
 }
 
 // opt_push copies one ID or path part into the option buffer and holds
@@ -263,12 +267,22 @@ fn reg_ensure() {
     reg_put("S104", SEV_CRITICAL, CONF_HIGH, 321, "", "a private key header is in the source");
     reg_put("PIN", SEV_MEDIUM, CONF_HIGH, 0, "", "a dependency is pinned to a name that can move");
     reg_put("CPART", SEV_MEDIUM, CONF_HIGH, 0, "", "a dependency builds C code on this machine");
-    // Four rules stay out of the default profile. Their findings
-    // are common and rarely a defect in a real project.
+    reg_put("GS001", SEV_HIGH, CONF_HIGH, 208, "", "a secret comparison is not constant-time");
+    reg_put("GS002", SEV_MEDIUM, CONF_MEDIUM, 226, "", "a secret buffer or bignum call is not wiped");
+    reg_put("GS003", SEV_MEDIUM, CONF_HIGH, 131, "", "a bounded buffer write may silently drop data");
+    reg_put("GS004", SEV_MEDIUM, CONF_HIGH, 770, "", "an unbounded data-stack array grows in a loop or wire frame");
+    reg_put("GS005", SEV_MEDIUM, CONF_MEDIUM, 755, "", "an error return leaves mutated output without rollback");
+    reg_put("GS006", SEV_MEDIUM, CONF_HIGH, 20, "", "structured input bypasses a parser or header bloom filter");
+    reg_put("GS007", SEV_HIGH, CONF_HIGH, 330, "", "a security generator seeds WyRand with a constant literal");
+    reg_put("GS008", SEV_HIGH, CONF_MEDIUM, 120, "", "an unsafe C FFI symbol or non-constant secret wipe is in use");
+    // Six rules stay out of the default and wing profiles. Their findings
+    // are common or noisy in low-level systems code.
     tier_set("G109", TIER_STRICT);
     tier_set("G304", TIER_STRICT);
     tier_set("G104", TIER_STRICT);
     tier_set("B101", TIER_STRICT);
+    tier_set("GS002", TIER_STRICT);
+    tier_set("GS005", TIER_STRICT);
 }
 
 // reg_put appends one rule row.

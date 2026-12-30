@@ -3,7 +3,6 @@
 // program with an error, so the examples cannot drift from the package.
 import std;
 import sast from "..";
-import semver from "rekanalar/goose-semver@v1.0.1";
 
 var fails: i64 = 0;
 

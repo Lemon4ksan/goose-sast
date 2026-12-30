@@ -189,20 +189,14 @@ fn read_one_advisory(r: json::Reader&, scratch: u8[>..]&) {
 // reads.
 fn semver_ok(range: const u8[:]) -> bool {
     var norm: u8[>..] = [];
-    return semver::valid_range(norm, range);
+    return sv_valid_range(norm, range);
 }
 
 // range_hits reports whether the version text falls in the range text.
-// The range may hold commas, as the RustSec ranges do; the semver
-// module reads them with spaces.
+// The range may hold commas, as the RustSec ranges do; sv_satisfies
+// reads both comma and space separators.
 fn range_hits(version: const u8[:], range: const u8[:]) -> bool {
-    var v, ok = semver::parse(version);
+    let v, ok = sv_parse(version);
     if !ok { return false; }
-    var norm: u8[>..] = [];
-    var i: i64 = 0;
-    while i < range.len {
-        if range[i] == 44 { norm.push(32); } else { norm.push(range[i]); }
-        i = i + 1;
-    }
-    return semver::satisfies(v, norm[..]);
+    return sv_satisfies(v, range);
 }

@@ -5,7 +5,6 @@ import std;
 import os;
 import json;
 import sast from "..";
-import semver from "rekanalar/goose-semver@v1.0.1";
 import sast_checks;
 
 // reg_must_tests checks the exact lookup over every rule of the

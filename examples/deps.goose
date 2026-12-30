@@ -2,7 +2,6 @@
 // against a policy and an advisory file.
 import std;
 import sast from "..";
-import semver from "rekanalar/goose-semver@v1.0.1";
 
 fn main() {
     var root: u8[>..] = [];

@@ -260,6 +260,38 @@ fn docs_ensure() {
             "{\"sources\": {\"report_c_parts\": true}}",
             "{\"sources\": {\"report_c_parts\": true, \"c_parts_allow\": [\"Lemon4ksan/goose-wing\"]}}",
             "Read the C code of the package. Add the source to c_parts_allow when you accept it, or use a pure Goose package.");
+    doc_put("GS001", "A byte comparison on a MAC or authentication tag stops at the first mismatch. An attacker can measure the response time and forge a valid tag. The rule flags plain equality on secret tags and weak byte helpers.",
+            "if mac == expected_mac { accept(); }",
+            "if core::ct_eq_bytes(mac, expected_mac) { accept(); }",
+            "Compare authentication tags and token hashes with a constant-time helper. Use core::ct_eq_bytes or ct_eq_tag32 instead of equality operators.");
+    doc_put("GS002", "Secret key buffers and bignum stack frames stay in memory after a function returns. Later reads or crash dumps can leak those bytes. The rule flags functions that hold secrets without a wipe call.",
+            "fn sign() { var secret_key: u8[32] = []; use_key(secret_key); }",
+            "fn sign() { var secret_key: u8[32] = []; defer core::secure_zeroize_32(secret_key); use_key(secret_key); }",
+            "Zeroize secret buffers before every return path. Add a deferred stack scrub after secret bignum calls.");
+    doc_put("GS003", "A capacity check without an else branch drops bytes when the buffer fills. An ignored try_push or try_append return hides truncation. Truncated wire frames or headers break protocol framing.",
+            "if buf.len < buf.cap { buf.push(b); }",
+            "guard buf.try_push(b) else { return false; }",
+            "Check the boolean result of try_push, try_append or try_set. Return an explicit error when the buffer is full.");
+    doc_put("GS004", "A growable data-stack array inside a loop allocates fresh backing storage on each iteration. A growable array inside a wire frame struct lets peers drive unbounded growth. Both patterns exhaust memory under load.",
+            "while i < n { var tmp: u8[>..] = []; i = i + 1; }",
+            "var tmp: u8[>..] = [];\nwhile i < n { tmp.clear(); i = i + 1; }",
+            "Hoist growable arrays outside loops and clear them each turn. Use fixed slices or bounded arrays inside wire frame structs.");
+    doc_put("GS005", "A parser or encoder that mutates an output buffer and returns false leaves partial bytes behind. Callers that reuse the buffer then read stale data. The rule flags error returns without rollback.",
+            "fn encode(out: u8[>..]&) -> bool { out.push(1); return false; }",
+            "fn encode(out: u8[>..]&) -> bool { out.push(1); out.clear(); return false; }",
+            "Validate inputs before writing to the output buffer. Restore the saved length on error with a deferred rollback.");
+    doc_put("GS006", "Substring scans on headers, cookies, URLs, JSON or JWTs miss quoting and encoding rules. Direct pushes to a header list skip the Bloom filter index. Both patterns enable request smuggling or lookup bugs.",
+            "let has = find(raw_json, \"role\");",
+            "let r = json::reader(raw_json);",
+            "Parse structured inputs with a typed parser such as json::Reader or url::parse. Insert HTTP headers through add_header or append_header.");
+    doc_put("GS007", "A nonce, token or session generator that seeds WyRand with a constant literal yields the same sequence every run. Attackers can predict every generated identifier. Pass runtime entropy into the generator instead.",
+            "fn next_nonce() -> u64 { var rng = WyRand { state: 1234 }; return rng.next(); }",
+            "fn next_nonce(seed: u64) -> u64 { var rng = WyRand { state: seed }; return rng.next(); }",
+            "Pass a stateful WyRand reference seeded from OS entropy or clock_ns. Never hardcode a constant literal seed in a security generator.");
+    doc_put("GS008", "Unsafe C functions such as strcpy, sprintf and gets overflow buffers with no length bound. Plain memset on a C secret buffer can be deleted by dead-store elimination. The rule flags these FFI bindings and C calls.",
+            "extern fn c_copy(dst: u8[:], src: const u8[:]) = \"strcpy\";",
+            "extern fn c_copy(dst: u8[:], src: const u8[:]) = \"memcpy\";",
+            "Bind bounded C functions such as snprintf and strtol instead of unsafe calls. Wipe C secret buffers with explicit_bzero or a volatile loop.");
     doc_exempt("BAN", "the rule reads a policy or an advisory file");
     doc_exempt("LICENSE", "the rule reads a policy or an advisory file");
     doc_exempt("SOURCE", "the rule reads a policy or an advisory file");

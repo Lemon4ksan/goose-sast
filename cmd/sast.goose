@@ -9,7 +9,6 @@
 import std;
 import os;
 import sast from "..";
-import semver from "rekanalar/goose-semver@v1.0.1";
 
 // parse_num reads a decimal number. It gives -1 for anything else.
 fn parse_num(s: const u8[:]) -> i64 {
@@ -31,13 +30,15 @@ fn usage() {
     write_stderr("  -exclude ID[,ID]                     the rule IDs to leave out\n");
     write_stderr("  -include ID[,ID]                     only these rule IDs\n");
     write_stderr("  -exclude-path NAME[,NAME]            path parts to skip in the walk\n");
-    write_stderr("  -f text|json|sarif                         the output format (default text)\n");
+    write_stderr("  -f text|json|sarif|github            the output format (default text)\n");
     write_stderr("  -max-depth N                        the directory levels the walk reads\n");
     write_stderr("  -max-files N                        the files the walk reads\n");
     write_stderr("  -rules FILE                         load custom rules from this file\n");
     write_stderr("  -config FILE                        read the settings of the run from this file\n");
     write_stderr("  -no-config                          do not read .goose-sast.json\n");
-    write_stderr("  -profile default|strict|all         the rule set and the walk (default default)\n");
+    write_stderr("  -profile default|strict|all|wing    the rule set and the walk (default default)\n");
+    write_stderr("  -changed                            scan git modified and untracked .goose/.c files\n");
+    write_stderr("  -changed-from REF                   scan .goose/.c files changed in REF...HEAD\n");
     write_stderr("  -report-unused                      name the suppressions that silenced nothing\n");
     write_stderr("  -policy FILE                        run the dependency checks, the pin and the C part checks\n");
     write_stderr("  -advisories FILE                    run the advisory check with this file\n");
@@ -100,6 +101,50 @@ fn target_at(i: i64) -> const u8[:] {
     return tgt_buf[tgt_at[i]..tgt_end[i]];
 }
 
+// target_has reports whether path is already in the target list.
+fn target_has(path: const u8[:]) -> bool {
+    var i: i64 = 0;
+    while i < tgt_at.len {
+        if target_at(i) == path { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+// Output format codes.
+const FMT_TEXT: i64 = 0;
+const FMT_JSON: i64 = 1;
+const FMT_SARIF: i64 = 2;
+const FMT_GITHUB: i64 = 3;
+
+// Maximum changed files collected from git in one run.
+const MAX_CHANGED_TARGETS: i64 = 4096;
+
+// collect_changed_targets parses newline-separated paths from git output,
+// keeping existing non-link .goose and .c files (deduped) up to the limit.
+fn collect_changed_targets(raw: const u8[:], target_count: i64&) {
+    var start: i64 = 0;
+    var i: i64 = 0;
+    while i <= raw.len {
+        if i == raw.len || raw[i] == 10 {
+            var end = i;
+            if end > start && raw[end - 1] == 13 { end = end - 1; }
+            if end > start {
+                let p = raw[start..end];
+                if (sast::ends_with(p, ".goose") || sast::ends_with(p, ".c"))
+                    && file_exists(p) && !is_dir(p) && !sast::path_is_link(p)
+                    && !target_has(p) {
+                    if target_count >= MAX_CHANGED_TARGETS { break; }
+                    opt_push_target(p);
+                    target_count = target_count + 1;
+                }
+            }
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+}
+
 // The rule files of the run. The bytes live in one buffer and the two
 // offset lists hold the range of each file.
 var rules_buf: u8[>..] = [];
@@ -149,8 +194,9 @@ fn main() {
     var explain_id: u8[>..] = [];
     var have_explain = false;
     var have_version = false;
-    var json_out = false;
-    var sarif_out = false;
+    var out_fmt: i64 = FMT_TEXT;
+    var use_changed = false;
+    var changed_ref: u8[>..] = [];
     var policy_path: u8[>..] = [];
     var adv_path: u8[>..] = [];
     var config_path: u8[>..] = [];
@@ -211,7 +257,7 @@ fn main() {
             var v: u8[>..] = [];
             arg(i, v);
             let lvl = sast::profile_of_name(v[..]);
-            if lvl < 0 { die("the flag -profile takes default, strict or all"); }
+            if lvl < 0 { die("the flag -profile takes default, strict, all or wing"); }
             o.profile = lvl;
             mask = mask | sast::CFG_PROFILE;
         } else if a[..] == "-exclude-path" {
@@ -232,10 +278,23 @@ fn main() {
             if i >= arg_count() { die("the flag needs a value"); }
             var v: u8[>..] = [];
             arg(i, v);
-            if v[..] == "json" { json_out = true; }
-            else if v[..] == "sarif" { sarif_out = true; }
-            else if v[..] == "text" { json_out = false; }
-            else { die("the format is text, json or sarif"); }
+            if v[..] == "json" { out_fmt = FMT_JSON; }
+            else if v[..] == "sarif" { out_fmt = FMT_SARIF; }
+            else if v[..] == "github" { out_fmt = FMT_GITHUB; }
+            else if v[..] == "text" { out_fmt = FMT_TEXT; }
+            else { die("the format is text, json, sarif or github"); }
+        } else if a[..] == "-changed" {
+            if use_changed { die("cannot specify -changed or -changed-from more than once"); }
+            use_changed = true;
+        } else if a[..] == "-changed-from" {
+            i = i + 1;
+            if i >= arg_count() { die("the flag needs a value"); }
+            if use_changed { die("cannot specify -changed or -changed-from more than once"); }
+            var v: u8[>..] = [];
+            arg(i, v);
+            if v.len == 0 { die("the flag -changed-from needs a ref"); }
+            for b in v { changed_ref.push(b); }
+            use_changed = true;
         } else if a[..] == "-max-depth" || a[..] == "-max-files" {
             i = i + 1;
             if i >= arg_count() { die("the flag needs a value"); }
@@ -327,9 +386,9 @@ fn main() {
     }
 
     if have_explain {
-        if sarif_out { die("the format is text or json"); }
+        if out_fmt != FMT_TEXT && out_fmt != FMT_JSON { die("the format is text or json"); }
         var out: u8[>..] = [];
-        if !sast::explain_rule(explain_id[..], json_out, out) {
+        if !sast::explain_rule(explain_id[..], out_fmt == FMT_JSON, out) {
             var cut = explain_id.len;
             if cut > 16 { cut = 16; }
             var msg: u8[>..] = [];
@@ -349,7 +408,15 @@ fn main() {
         exit(0);
     }
 
-    if target_count < 1 {
+    if use_changed {
+        var git_out: u8[>..] = [];
+        if !sast::git_changed(changed_ref[..], git_out) {
+            die("cannot list changed files from git");
+        }
+        collect_changed_targets(git_out[..], target_count);
+    }
+
+    if !use_changed && target_count < 1 {
         usage();
         exit(2);
     }
@@ -506,10 +573,12 @@ fn main() {
 
     if !quiet {
         var out: u8[>..] = [];
-        if sarif_out {
+        if out_fmt == FMT_SARIF {
             sast::format_sarif(findings[..], out);
-        } else if json_out {
+        } else if out_fmt == FMT_JSON {
             sast::format_json(findings[..], scanned, skipped, out);
+        } else if out_fmt == FMT_GITHUB {
+            sast::format_github(findings[..], out);
         } else {
             sast::format_text(findings[..], out);
             sast::format_summary(findings.len, scanned, skipped, out);

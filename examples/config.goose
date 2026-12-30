@@ -6,7 +6,6 @@
 // findings of both.
 import std;
 import sast from "..";
-import semver from "rekanalar/goose-semver@v1.0.1";
 
 fn main() {
     // The text of a config file. A file of the current directory with

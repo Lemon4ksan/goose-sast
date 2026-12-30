@@ -1,7 +1,6 @@
 // Loads the custom rules of the examples and scans one text with them.
 import std;
 import sast from "..";
-import semver from "rekanalar/goose-semver@v1.0.1";
 
 fn main() {
     var rules: u8[>..] = [];

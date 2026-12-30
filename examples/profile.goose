@@ -6,7 +6,6 @@
 // run, and the strict profile holds them.
 import std;
 import sast from "..";
-import semver from "rekanalar/goose-semver@v1.0.1";
 
 fn count_profile(path: const u8[:], profile: i64) -> i64 {
     var o = sast::default_options();

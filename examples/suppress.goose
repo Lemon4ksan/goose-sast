@@ -2,7 +2,6 @@
 // a regex rule.
 import std;
 import sast from "..";
-import semver from "rekanalar/goose-semver@v1.0.1";
 
 fn main() {
     // The directive on the first line silences the weak hash below it.

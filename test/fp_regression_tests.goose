@@ -3,7 +3,6 @@ namespace fp_regression_tests;
 
 import std;
 import sast from "..";
-import semver from "rekanalar/goose-semver@v1.0.1";
 import sast_checks;
 
 fn fp_regression_tests() {

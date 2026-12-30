@@ -5,7 +5,6 @@ import std;
 import os;
 import json;
 import sast from "..";
-import semver from "rekanalar/goose-semver@v1.0.1";
 import sast_checks;
 
 // id_site_tests checks every site that names a registry row. The

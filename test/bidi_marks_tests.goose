@@ -5,7 +5,6 @@ import std;
 import os;
 import json;
 import sast from "..";
-import semver from "rekanalar/goose-semver@v1.0.1";
 import sast_checks;
 
 // bidi_marks_tests checks that the plain marks U+200E and U+200F stay

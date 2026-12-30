@@ -350,8 +350,8 @@ fn keep(o: Options, rule_idx: i64, sev: i64, conf: i64) -> bool {
         if al.len > 0 && alias_holds(al, want) { named = true; }
         m = m + 1;
     }
-    if o.profile == PROFILE_DEFAULT && reg_tier_s[rule_idx] == TIER_STRICT
-        && !named {
+    if (o.profile == PROFILE_DEFAULT || o.profile == PROFILE_WING)
+        && reg_tier_s[rule_idx] == TIER_STRICT && !named {
         return false;
     }
     if incl_at.len > 0 && !named { return false; }
@@ -369,34 +369,44 @@ fn scan_text(path: const u8[:], src: const u8[:], o: Options, out: Finding[>..]&
     tokenize(src);
     suppress_ranges(src);
     var raw: Finding[>..] = [];
-    rule_cred(src, file_idx, raw);
-    rule_bind(src, file_idx, raw);
-    rule_paths(src, file_idx, raw);
-    rule_modes(src, file_idx, raw);
-    rule_weakhash(src, file_idx, raw);
-    rule_weakrand(src, file_idx, raw);
-    rule_blocklist(src, file_idx, raw);
-    rule_sql(src, file_idx, raw);
-    rule_html(src, file_idx, raw);
-    rule_proc(src, file_idx, raw);
-    rule_wildcard(src, file_idx, raw);
-    rule_cast(src, file_idx, raw);
-    rule_bidi(src, file_idx, raw);
-    rule_assert(path, src, file_idx, raw);
-    rule_emptycatch(src, file_idx, raw);
-    rule_timeout(src, file_idx, raw);
-    rule_extern(src, file_idx, raw);
-    rule_secretjson(src, file_idx, raw);
-    rule_taint(src, file_idx, raw);
-    rule_dropped(src, file_idx, raw);
-    rule_shapes(src, file_idx, raw);
-    rule_bounds(src, file_idx, raw);
-    run_custom(src, file_idx, raw);
+    if ends_with(path, ".c") || ends_with(path, ".h") {
+        nl_build(src);
+        rule_ffi_c(src, file_idx, raw);
+    } else {
+        rule_cred(src, file_idx, raw);
+        rule_bind(src, file_idx, raw);
+        rule_paths(src, file_idx, raw);
+        rule_modes(src, file_idx, raw);
+        rule_weakhash(src, file_idx, raw);
+        rule_weakrand(src, file_idx, raw);
+        rule_blocklist(src, file_idx, raw);
+        rule_sql(src, file_idx, raw);
+        rule_html(src, file_idx, raw);
+        rule_proc(src, file_idx, raw);
+        rule_wildcard(src, file_idx, raw);
+        rule_cast(src, file_idx, raw);
+        rule_bidi(src, file_idx, raw);
+        rule_assert(path, src, file_idx, raw);
+        rule_emptycatch(src, file_idx, raw);
+        rule_timeout(src, file_idx, raw);
+        rule_extern(src, file_idx, raw);
+        rule_secretjson(src, file_idx, raw);
+        rule_taint(src, file_idx, raw);
+        rule_dropped(src, file_idx, raw);
+        rule_shapes(src, file_idx, raw);
+        rule_bounds(src, file_idx, raw);
+        rule_goose_native(src, file_idx, raw);
+        rule_ffi_goose(src, file_idx, raw);
+        run_custom(src, file_idx, raw);
+    }
     var kept: i64 = 0;
     for f in raw {
         let id = reg_id_s[f.rule];
         let al = reg_alias_s[f.rule];
         if in_block(f.line, f.rule, o.report_unused) {
+            continue;
+        }
+        if path_rule_excluded(path, id) {
             continue;
         }
         if keep(o, f.rule, f.sev, f.conf) {
@@ -517,18 +527,24 @@ fn scan_walk(o: Options, out: Finding[>..]&, scanned: i64&, skipped: i64&,
                     if path_is_link(path[..]) {
                         skipped = skipped + 1;
                     } else if is_dir(path[..]) {
-                        // The default and the strict profiles leave out
-                        // the test and the example directories that the
-                        // walk finds. The match is exact and lower
-                        // case. The target is never an entry of a
-                        // listing, so a target named test is scanned.
-                        if o.profile != PROFILE_ALL
-                            && (name == "test" || name == "examples") {
+                        // The default, strict and wing profiles leave
+                        // out the test and examples directories; wing
+                        // also leaves out tests, bench, tools and lean.
+                        // The match is exact and lower case. The target
+                        // is never an entry of a listing, so a target
+                        // named test is scanned.
+                        let skip_dir = (o.profile != PROFILE_ALL
+                            && (name == "test" || name == "examples"))
+                            || (o.profile == PROFILE_WING
+                                && (name == "tests" || name == "bench"
+                                    || name == "tools" || name == "lean"));
+                        if skip_dir {
                             dirs_left_out = dirs_left_out + 1;
                         } else {
                             q_add(path[..], depth + 1);
                         }
-                    } else if ends_with(name, ".goose") {
+                    } else if ends_with(name, ".goose")
+                        || (o.profile == PROFILE_WING && ends_with(name, ".c")) {
                         var src: u8[>..] = [];
                         if budget <= 0
                             || !read_bounded(path[..], o.max_file, src) {

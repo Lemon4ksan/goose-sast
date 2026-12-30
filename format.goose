@@ -182,3 +182,53 @@ fn format_sarif(fs: const Finding[:], out: u8[>..]&) {
     out.append("]}]}");
     out.push(10);
 }
+
+// gh_esc_prop writes a GitHub Actions workflow-command property value,
+// escaping '%', '\r', '\n', ':' and ','.
+fn gh_esc_prop(out: u8[>..]&, s: const u8[:]) {
+    var i: i64 = 0;
+    while i < s.len {
+        let b = s[i];
+        if b == 37 { out.append("%25"); }
+        else if b == 13 { out.append("%0D"); }
+        else if b == 10 { out.append("%0A"); }
+        else if b == 58 { out.append("%3A"); }
+        else if b == 44 { out.append("%2C"); }
+        else { out.push(b); }
+        i = i + 1;
+    }
+}
+
+// gh_esc_data writes a GitHub Actions workflow-command message body,
+// escaping '%', '\r' and '\n'.
+fn gh_esc_data(out: u8[>..]&, s: const u8[:]) {
+    var i: i64 = 0;
+    while i < s.len {
+        let b = s[i];
+        if b == 37 { out.append("%25"); }
+        else if b == 13 { out.append("%0D"); }
+        else if b == 10 { out.append("%0A"); }
+        else { out.push(b); }
+        i = i + 1;
+    }
+}
+
+// format_github writes one GitHub Actions workflow command per finding:
+// ::error for high/critical, ::warning for medium, ::notice for low.
+fn format_github(findings: const Finding[:], out: u8[>..]&) {
+    reg_ensure();
+    var i: i64 = 0;
+    while i < findings.len {
+        let f = findings[i];
+        if f.sev >= SEV_HIGH { out.append("::error file="); }
+        else if f.sev == SEV_MEDIUM { out.append("::warning file="); }
+        else { out.append("::notice file="); }
+        gh_esc_prop(out, path_of(f.file));
+        format(out, ",line=", f.line, ",col=", f.col, ",title=");
+        gh_esc_prop(out, reg_id_s[f.rule]);
+        out.append("::");
+        gh_esc_data(out, msg_of(f));
+        out.push(10);
+        i = i + 1;
+    }
+}

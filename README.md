@@ -13,7 +13,7 @@ The package is a library and a command. The library scans a text or a tree and g
 A release holds one binary for each of Linux x64, macOS arm64 and Windows x64. The binary needs no Goose install and no C compiler.
 
 ```sh
-v=v0.1.0
+v=v0.2.0
 base=https://github.com/Lemon4ksan/goose-sast/releases/download/$v
 curl -fsSLO $base/sast-linux-x64 -O $base/checksums.txt -O $base/checksums.txt.bundle
 sha256sum -c checksums.txt --ignore-missing
@@ -29,7 +29,7 @@ Upload the findings to code scanning with a step of six lines:
 
 ```yaml
 - run: |
-    curl -fsSLO https://github.com/Lemon4ksan/goose-sast/releases/download/v0.1.0/sast-linux-x64
+    curl -fsSLO https://github.com/Lemon4ksan/goose-sast/releases/download/v0.2.0/sast-linux-x64
     chmod +x sast-linux-x64 && ./sast-linux-x64 -f sarif -no-fail . > sast.sarif
 - uses: github/codeql-action/upload-sarif@v3
   with: { sarif_file: sast.sarif }
@@ -40,7 +40,7 @@ Run the tool before each commit with a `pre-commit` entry. The hook runs the `sa
 ```yaml
 repos:
   - repo: https://github.com/Lemon4ksan/goose-sast
-    rev: v0.1.0
+    rev: v0.2.0
     hooks:
       - id: goose-sast
 ```
@@ -48,13 +48,10 @@ repos:
 ## Install
 
 ```goose
-import sast from "Lemon4ksan/goose-sast@v0.1.0";
-import semver from "rekanalar/goose-semver@v1.0.1";
+import sast from "Lemon4ksan/goose-sast@v0.2.0";
 ```
 
-The advisory check reads its version ranges through the semver module.
-A program that uses this package declares both. The package also holds
-a small C part, so a program that uses it needs a C compiler.
+The package has zero external Goose dependencies: the SemVer 2.0.0 parser and range evaluator are built in. The package holds a small C part for directory walk link checks and git changed-file queries, so building from source needs a C compiler.
 
 Build the command from the package root:
 
@@ -67,8 +64,7 @@ sast [flags] <path>
 
 ```goose
 import std;
-import sast from "Lemon4ksan/goose-sast@v0.1.0";
-import semver from "rekanalar/goose-semver@v1.0.1";
+import sast from "Lemon4ksan/goose-sast@v0.2.0";
 
 fn main() {
     var o = sast::default_options();
@@ -104,8 +100,12 @@ fn main() {
 | `scan_reset()` | clears the state of one run: the list of the walked directories, the finding store, the bound flag and the count of the left-out directories. A run calls it once before it scans |
 | `read_bounded(path, max, out) -> bool` | reads a regular file of at most max bytes; false for a pipe, a device, a directory and a file that is too large |
 | `Options.report_unused` | a field: when true, `scan_text` collects the suppressions that silenced nothing |
-| `Options.profile` | a field: the profile of the run; `PROFILE_DEFAULT`, `PROFILE_STRICT` or `PROFILE_ALL` |
+| `Options.profile` | a field: the profile of the run; `PROFILE_DEFAULT`, `PROFILE_STRICT`, `PROFILE_ALL` or `PROFILE_WING` |
 | `profile_of_name(name) -> i64` | gives the profile of a name, or -1 when no profile carries it |
+| `path_rules_reset()` | empties the per-path rule exclusion table |
+| `path_rule_add(path_pat, rule_id)` | adds a per-path rule exclusion matching slash-normalized paths |
+| `path_rule_excluded(path, rule_id) -> bool` | reports whether `rule_id` (or an alias) is excluded for `path` |
+| `git_changed(ref, out) -> bool` | lists git modified/untracked files or files changed in `ref...HEAD` |
 | `reg_tier_set(id, tier)` | sets the tier of a rule; `TIER_DEFAULT` or `TIER_STRICT` |
 | `dirs_left_out` | the count of the directories that the profile left out of the walk; `scan_reset()` clears it |
 | `secret_class(name) -> i64` | gives the class of a name: 0 none, 1 weak, 2 strong |
@@ -118,6 +118,7 @@ fn main() {
 | `format_json(findings, scanned, skipped, out)` | writes one JSON object: the findings, the totals per severity and the file counts |
 | `format_summary(findings, scanned, skipped, out)` | writes the count line |
 | `format_sarif(findings, out)` | writes one SARIF 2.1.0 object with the rule rows and the results |
+| `format_github(findings, out)` | writes one GitHub Actions workflow annotation (`::error`, `::warning`, `::notice`) per finding |
 | `VERSION` | the version of the package; the SARIF driver reports it |
 | `explain_rule(id, as_json, out) -> bool` | writes the documentation of one built-in rule; false when no built-in rule holds the ID |
 | `explain_known(id) -> i64` | gives the registry index of an exact ID, or -1; an alias and an ID of more than 16 bytes give -1 |
@@ -132,13 +133,15 @@ fn main() {
 | `-exclude ID,ID` | leaves rules out |
 | `-include ID,ID` | keeps only these rules |
 | `-exclude-path NAME,NAME` | skips path parts in the walk |
-| `-f text\|json\|sarif` | the output format; text is the default |
+| `-f text\|json\|sarif\|github` | the output format; text is the default (`github` emits GitHub Actions annotations) |
 | `-max-depth N` | the directory levels the walk reads |
 | `-max-files N` | the files the walk reads |
 | `-rules FILE` | loads custom rules from this file; the flag takes several files |
 | `-config FILE` | reads the settings of the run from this file |
 | `-no-config` | reads no config file of the current directory |
-| `-profile default\|strict\|all` | the rule set and the walk policy; the default is `default` |
+| `-profile default\|strict\|all\|wing` | the rule set and the walk policy; the default is `default` |
+| `-changed` | scans git modified and untracked `.goose` and `.c` files |
+| `-changed-from REF` | scans `.goose` and `.c` files changed in `REF...HEAD` |
 | `-report-unused` | names each suppression that silenced nothing, on the error output; the exit code does not change |
 | `-policy FILE` | runs the dependency checks with this policy |
 | `-advisories FILE` | runs the advisory check with this file |
@@ -218,15 +221,18 @@ Each rule holds the tag `security`. A rule with a CWE holds the tag `external/cw
 
 ## Profiles
 
-A profile names a rule set and a walk policy. Three profiles exist.
+A profile names a rule set and a walk policy. Four profiles exist.
 
 | Profile | Rules | Walk |
 |---|---|---|
-| `default` | every rule except G109, G304, G104 and B101 | leaves out the `test` and `examples` directories that it finds |
+| `default` | every rule except G109, G304, G104, B101, GS002 and GS005 | leaves out the `test` and `examples` directories that it finds |
 | `strict` | every rule | leaves out the `test` and `examples` directories that it finds |
 | `all` | every rule | leaves out nothing |
+| `wing` | same as `default` (`TIER_DEFAULT` rules) | leaves out `test`, `tests`, `examples`, `bench`, `tools` and `lean`, and scans `.c` files alongside `.goose` files |
 
-The default profile is the quiet one. A first run over a real project gives the findings that a reader must act on. The three rules that the default profile leaves out are common in real code and rarely a defect.
+The default profile is the quiet one. A first run over a real project gives the findings that a reader must act on. The six rules of the strict tier are common in low-level systems code and opt-in through `-profile strict` or `-include`.
+
+The `wing` profile targets systems repositories with C shims: it uses the default rule set, skips test/benchmark/tooling/proof directories (`test`, `tests`, `examples`, `bench`, `tools`, `lean`), and walks `.c` files for `GS008` in addition to `.goose` files.
 
 The `-profile` flag chooses the profile. The config key `profile` chooses it too, and the flag wins over the key. An unknown name is a fault, and the fault names the flag or the key.
 
@@ -252,7 +258,10 @@ A config file holds the settings of a run. The command reads the file `.goose-sa
   "advisories": "advisories.json",
   "max_files": 4096,
   "max_depth": 64,
-  "profile": "default"
+  "profile": "default",
+  "path_rules": [
+    { "path": "shim/", "exclude": "G103" }
+  ]
 }
 ```
 
@@ -268,7 +277,8 @@ A config file holds the settings of a run. The command reads the file `.goose-sa
 | `advisories` | the path of an advisory file |
 | `max_files` | a whole number |
 | `max_depth` | a whole number |
-| `profile` | `default`, `strict` or `all` |
+| `profile` | `default`, `strict`, `all` or `wing` |
+| `path_rules` | a list of `{ "path": "...", "exclude": "ID,ID" }` objects for per-path rule exclusions |
 
 A flag of the command line wins over the value of the file. The command checks every value of the file, also the values that a flag replaces.
 
@@ -327,7 +337,7 @@ The rule IDs follow the IDs of `gosec` and `bandit`, with the aliases below. Run
 | G101 (B105, B106, B107) | a credential literal beside a secret-named name; a weak name needs a literal that looks like a credential |
 | G102 (B104) | a bind-all address literal in the call of `listen`, `bind`, `serve` or `accept` |
 | G103 | an `extern` declaration |
-| G109 (G115) | an `as!` cast to a smaller integer (strict) |
+| G109 (G115) | a type-aware narrowing `as!` cast that may lose bits (widening and same-width sign conversions are skipped; strict) |
 | G116 (B613) | a bidirectional control character in the source |
 | G117 | a secret-named value in a JSON writer call |
 | G201, G202 (B608) | a SQL string built from a variable |
@@ -346,6 +356,14 @@ The rule IDs follow the IDs of `gosec` and `bandit`, with the aliases below. Run
 | B113 | a `wait` with a zero limit |
 | B607, B609 | a partial command path, a wildcard argument |
 | S101 to S104 | a secret by its shape: see the secret shapes below |
+| GS001 | a non-constant-time `==`/`!=` comparison on a MAC/tag or a call to `goose_core::ct_eq_bytes` |
+| GS002 | a function declaring a secret buffer or calling `bignum::*` without wiping or scrubbing (strict) |
+| GS003 | a bounded buffer write (`len < cap` without `else` or ignored `try_push`/`try_append`/`try_set`) that may silently drop data |
+| GS004 | an unbounded `[>..]` data-stack array allocated inside a loop or wire frame struct |
+| GS005 | an error return (`return false`) after mutating `out`/`dst` without rollback (strict) |
+| GS006 | substring scanning (`find`/`contains`) on headers, cookies, URLs, JSON or JWTs, or direct `.headers.push(` bypassing a header Bloom filter |
+| GS007 | a security generator (`nonce`, `jti`, `token`, `csrf`, `session`, `ticket`, `challenge`, `salt`) seeding `WyRand` with a constant literal |
+| GS008 | an unsafe C FFI symbol binding (`strcpy`, `strcat`, `sprintf`, `gets`, `atoi`, `system`, `popen`, etc.) in Goose `extern fn`, or banned unsafe C calls and non-constant `memset` secret wipes in `.c`/`.h` files |
 
 The dependency checks report under their own IDs.
 
@@ -380,7 +398,7 @@ An import with no `@` is a local path, and the checks skip it.
 - The C part check cannot see a package that the cache lacks, or a layout that a newer compiler writes. It reports that case as a finding and never as silence. It reads the entry of each listed package only. The root file lists every package, so no package stays hidden.
 - A tag name that holds a slash cannot make a cache path. The check reports such a package as unreadable.
 - The rules read the source as text. A name that a program builds at run time stays invisible.
-- The tokenizer holds strings, comments, identifiers and numbers. It does not parse the language. The only rule that reads a type reads the length of an array from its declaration.
+- The tokenizer holds strings, comments, identifiers and numbers. It does not run a full compiler type checker; G602 reads fixed array lengths and G109 tracks local, parameter, const and loop variable integer widths within each scope.
 - G401 and G404 report a bare call and a qualified call, such as `md5::sum(x)` and `rand::int(n)`. The language stores no function value, so no name can hold the weak function. gosec and bandit resolve the import alias in the same way. Only semgrep follows a function value, and Goose has none to follow.
 - The taint rules read the braces of the file, not a parser. Each open brace makes a scope. A name is visible in its scope and in the scopes inside it. A name of a sibling scope stays out, like the scope model of ESLint. A brace in a string or a comment does not count. A rebinding of a name does not clear an earlier taint of the same scope.
 - The credential rule G101 reads one line. A name and its literal sit on the same line. A secret name of one function misses a literal of another.
@@ -391,7 +409,7 @@ An import with no `@` is a local path, and the checks skip it.
 - The form `":port"` is not read. gosec resolves the call to `net.Listen` with type data. The package has none, so it reads the name of the callee. bandit B104 flags a bare literal, and the package does not copy that.
 - The summary clause counts the directories that the profile left out, not the files. A count of files needs a walk of the directory that the profile meant to skip.
 - The profile reaches the source rules. The dependency rules BAN, LICENSE, SOURCE and ADVISORY read no profile and no `-include` or `-exclude` list.
-- The default profile leaves out G109, G304, G104 and B101. The walk leaves out the `test` and `examples` directories that it finds. A run of an earlier release reported those findings.
+- The default and `wing` profiles leave out G109, G304, G104, B101, GS002 and GS005. The default walk leaves out the `test` and `examples` directories that it finds; `wing` also leaves out `tests`, `bench`, `tools` and `lean`, and scans `.c` files. A run of an earlier release reported those findings.
 - The library default changed too: `default_options()` gives the default profile. A caller that needs the old result sets `profile` to `PROFILE_ALL`.
 - Most rules of the references have no Goose surface. The standard library holds no TLS, HTTP, SQL, archive or template code. The package leaves those rules out.
 - The advisory file holds the advisories of Rust packages. No Goose advisory database exists. The package reads the RustSec file format and reports the hits of the package names that match.

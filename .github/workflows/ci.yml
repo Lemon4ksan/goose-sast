@@ -528,6 +528,59 @@ jobs:
           # The rule list names the profile that first holds each rule.
           "$RUNNER_TEMP/sast" -list-rules | grep -q "profile=strict"
           "$RUNNER_TEMP/sast" -list-rules | grep -q "profile=default"
+          "$RUNNER_TEMP/sast" -list-rules | grep -q "^GS001 "
+          "$RUNNER_TEMP/sast" -list-rules | grep -q "^GS008 "
+          # GitHub Actions annotation output (-f github).
+          "$RUNNER_TEMP/sast" -no-fail -f github "$RUNNER_TEMP/found.goose" > gh.txt
+          grep -q "^::warning file=.*found\.goose,line=1,col=.*title=G401::" gh.txt
+          # The wing profile leaves out tests/bench/tools/lean, scans .c
+          # files for GS008, and keeps only TIER_DEFAULT rules.
+          W="$RUNNER_TEMP/wing"
+          rm -rf "$W"
+          mkdir -p "$W/src" "$W/shim" "$W/tests" "$W/bench" "$W/tools" "$W/lean"
+          printf 'if mac == expected_mac { ok(); }\nfn sign() { var secret_key: u8[32] = []; use_key(secret_key); }\n' > "$W/src/a.goose"
+          printf 'void f(char *d, const char *s) { strcpy(d, s); }\n' > "$W/shim/n.c"
+          printf 'let a = md5::sum(x);\n' > "$W/tests/t.goose"
+          printf 'let a = md5::sum(x);\n' > "$W/bench/b.goose"
+          printf 'let a = md5::sum(x);\n' > "$W/tools/t.goose"
+          printf 'let a = md5::sum(x);\n' > "$W/lean/l.goose"
+          "$RUNNER_TEMP/sast" -no-fail -no-config -profile wing "$W" > out.txt
+          grep -q "2 file(s) scanned" out.txt
+          grep -q "4 director(ies) left out by the profile" out.txt
+          grep -q "GS001" out.txt
+          grep -q "GS008" out.txt
+          if grep -q "GS002" out.txt; then echo "wing profile ran strict rule GS002"; exit 1; fi
+          if grep -q "G401" out.txt; then echo "wing profile entered skipped directory"; exit 1; fi
+          # Per-path rule exclusions (path_rules).
+          printf '{"path_rules":[{"path":"shim/","exclude":"GS008"}]}\n' > "$RUNNER_TEMP/pr.json"
+          "$RUNNER_TEMP/sast" -no-fail -config "$RUNNER_TEMP/pr.json" -profile wing "$W" > out.txt
+          grep -q "GS001" out.txt
+          if grep -q "GS008" out.txt; then echo "path_rules did not exclude GS008 in shim/"; exit 1; fi
+          # Incremental git scanning (-changed and -changed-from).
+          G="$RUNNER_TEMP/git-chg"
+          rm -rf "$G"
+          mkdir -p "$G"
+          git -C "$G" init -q
+          git -C "$G" config user.email "ci@example.com"
+          git -C "$G" config user.name "CI"
+          printf 'fn clean() { }\n' > "$G/a.goose"
+          git -C "$G" add a.goose
+          git -C "$G" commit -q -m "init"
+          (cd "$G" && "$RUNNER_TEMP/sast" -no-config -changed) | grep -q "0 file(s) scanned"
+          printf 'if mac == expected_mac { ok(); }\n' > "$G/a.goose"
+          printf 'void f(char *d, const char *s) { strcpy(d, s); }\n' > "$G/b.c"
+          (cd "$G" && "$RUNNER_TEMP/sast" -no-fail -no-config -changed) > out.txt
+          grep -q "GS001" out.txt
+          grep -q "GS008" out.txt
+          git -C "$G" add a.goose b.c
+          git -C "$G" commit -q -m "add findings"
+          (cd "$G" && "$RUNNER_TEMP/sast" -no-fail -no-config -changed-from HEAD~1) > out.txt
+          grep -q "GS001" out.txt
+          grep -q "GS008" out.txt
+          set +e
+          (cd "$G" && "$RUNNER_TEMP/sast" -no-config -changed-from -badref 2> /dev/null); code=$?
+          set -e
+          test "$code" = 2
         env:
           GOOSE_HOME: ${{ runner.temp }}/goose-home
 

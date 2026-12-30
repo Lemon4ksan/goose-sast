@@ -4,6 +4,7 @@
 // is set in the mask keeps the value of the command line.
 namespace sast;
 
+import std;
 import json;
 
 // The bits of the settings that the command line set.
@@ -18,6 +19,73 @@ const CFG_POLICY: i64 = 128;
 const CFG_ADV: i64 = 256;
 const CFG_RULES: i64 = 512;
 const CFG_PROFILE: i64 = 1024;
+const CFG_PATH_RULES: i64 = 2048;
+
+// The most per-path exclusion pairs that one run may hold.
+const MAX_PATH_RULES: i64 = 1024;
+
+// Per-path rule exclusions. Each entry pairs a slash-normalized path
+// pattern with a rule ID.
+var pr_buf: u8[>..] = [];
+var pr_pat_at: i64[>..] = [];
+var pr_pat_end: i64[>..] = [];
+var pr_id_at: i64[>..] = [];
+var pr_id_end: i64[>..] = [];
+
+// norm_slashes appends s to out, rewriting '\' to '/'.
+fn norm_slashes(s: const u8[:], out: u8[>..]&) {
+    var i: i64 = 0;
+    while i < s.len {
+        if s[i] == 92 { out.push(47); } else { out.push(s[i]); }
+        i = i + 1;
+    }
+}
+
+// path_rules_reset empties the per-path rule exclusion table.
+fn path_rules_reset() {
+    pr_buf.resize(0, 0);
+    pr_pat_at.resize(0, 0);
+    pr_pat_end.resize(0, 0);
+    pr_id_at.resize(0, 0);
+    pr_id_end.resize(0, 0);
+}
+
+// path_rule_add records one per-path exclusion for rule_id whenever a
+// normalized file path contains or starts with the normalized path_pat.
+fn path_rule_add(path_pat: const u8[:], rule_id: const u8[:]) {
+    if path_pat.len == 0 || rule_id.len == 0 { return; }
+    let pat_at = pr_buf.len;
+    norm_slashes(path_pat, pr_buf);
+    let pat_end = pr_buf.len;
+    let id_at = pr_buf.len;
+    for b in rule_id { pr_buf.push(b); }
+    let id_end = pr_buf.len;
+    pr_pat_at.push(pat_at);
+    pr_pat_end.push(pat_end);
+    pr_id_at.push(id_at);
+    pr_id_end.push(id_end);
+}
+
+// path_rule_excluded reports whether rule_id is excluded for path.
+// Both paths normalize '\' to '/', and rule aliases resolve via reg_find.
+fn path_rule_excluded(path: const u8[:], rule_id: const u8[:]) -> bool {
+    if pr_pat_at.len == 0 || path.len == 0 || rule_id.len == 0 { return false; }
+    var norm: u8[>..] = [];
+    norm_slashes(path, norm);
+    let norm_s = norm[..];
+    let want_idx = reg_find(rule_id);
+    var i: i64 = 0;
+    while i < pr_pat_at.len {
+        let pat = pr_buf[pr_pat_at[i]..pr_pat_end[i]];
+        if find(norm_s, pat) >= 0 {
+            let eid = pr_buf[pr_id_at[i]..pr_id_end[i]];
+            if eid == rule_id { return true; }
+            if want_idx >= 0 && reg_find(eid) == want_idx { return true; }
+        }
+        i = i + 1;
+    }
+    return false;
+}
 
 // conf_of_name gives the confidence of a name. It gives -1 when no
 // confidence carries the name.
@@ -35,6 +103,7 @@ fn profile_of_name(name: const u8[:]) -> i64 {
     if name == "default" { return PROFILE_DEFAULT; }
     if name == "strict" { return PROFILE_STRICT; }
     if name == "all" { return PROFILE_ALL; }
+    if name == "wing" { return PROFILE_WING; }
     return -1;
 }
 
@@ -150,7 +219,113 @@ fn config_bit(key: const u8[:]) -> i64 {
     if key == "advisories" { return CFG_ADV; }
     if key == "rules" { return CFG_RULES; }
     if key == "profile" { return CFG_PROFILE; }
+    if key == "path_rules" { return CFG_PATH_RULES; }
     return 0;
+}
+
+// read_path_rules reads the optional path_rules array into the caller's
+// staging buffers. Every object must hold only string keys "path" and
+// "exclude", and every comma-separated rule ID must exist in the registry.
+fn read_path_rules(r: json::Reader&, scratch: u8[>..]&,
+                   buf: u8[>..]&, pat_at: i64[>..]&, pat_end: i64[>..]&,
+                   id_at: i64[>..]&, id_end: i64[>..]&,
+                   err: u8[>..]&) -> bool {
+    if json::peek(r) != 91 {
+        config_bad(err, "path_rules", "a list of path rules");
+        json::skip(r);
+        return false;
+    }
+    var bad = false;
+    json::each_element(r) {
+        if json::peek(r) != 123 {
+            config_bad(err, "path_rules", "objects with path and exclude");
+            bad = true;
+            json::skip(r);
+        } else {
+            var pval: u8[>..] = [];
+            var eval: u8[>..] = [];
+            var seen_path = false;
+            var seen_excl = false;
+            json::each_member(r) { pkey =>
+                if pkey == "path" {
+                    if seen_path {
+                        format(err, "the config key path_rules.path appears twice\n");
+                        bad = true;
+                        json::skip(r);
+                    } else {
+                        seen_path = true;
+                        let v, ok = cfg_str(r, scratch, "path_rules.path", "a path", err);
+                        if !ok { bad = true; }
+                        else { for b in v { pval.push(b); } }
+                    }
+                } else if pkey == "exclude" {
+                    if seen_excl {
+                        format(err, "the config key path_rules.exclude appears twice\n");
+                        bad = true;
+                        json::skip(r);
+                    } else {
+                        seen_excl = true;
+                        let v, ok = cfg_str(r, scratch, "path_rules.exclude",
+                                            "a list of rule IDs", err);
+                        if !ok { bad = true; }
+                        else { for b in v { eval.push(b); } }
+                    }
+                } else {
+                    format(err, "the config key path_rules holds the unknown key ",
+                           pkey, "\n");
+                    bad = true;
+                    json::skip(r);
+                }
+            };
+            if r.error.len > 0 {
+                bad = true;
+            } else {
+                if !seen_path {
+                    config_bad(err, "path_rules", "a path key in each entry");
+                    bad = true;
+                } else if pval.len == 0 {
+                    config_bad(err, "path_rules.path", "a non-empty path");
+                    bad = true;
+                }
+                if !seen_excl {
+                    config_bad(err, "path_rules", "an exclude key in each entry");
+                    bad = true;
+                } else {
+                    var parts: const u8[:][>..] = [];
+                    split_list(eval[..], parts);
+                    if parts.len == 0 {
+                        config_bad(err, "path_rules.exclude", "a list of rule IDs");
+                        bad = true;
+                    } else {
+                        var k: i64 = 0;
+                        while k < parts.len {
+                            if reg_find(parts[k]) < 0 {
+                                format(err, "no rule carries the ID ", parts[k], "\n");
+                                bad = true;
+                            } else if pat_at.len >= MAX_PATH_RULES {
+                                format(err, "path_rules holds too many entries (the bound is ",
+                                       MAX_PATH_RULES, ")\n");
+                                bad = true;
+                            } else {
+                                let pa = buf.len;
+                                for b in pval { buf.push(b); }
+                                let pe = buf.len;
+                                let ia = buf.len;
+                                for b in parts[k] { buf.push(b); }
+                                let ie = buf.len;
+                                pat_at.push(pa);
+                                pat_end.push(pe);
+                                id_at.push(ia);
+                                id_end.push(ie);
+                            }
+                            k = k + 1;
+                        }
+                    }
+                }
+            }
+        }
+    };
+    return !bad && r.error.len == 0;
 }
 
 // read_config reads the text of a config file. It fills the options
@@ -172,6 +347,11 @@ fn read_config(text: const u8[:], mask: i64, o: Options&,
     var excl: u8[>..] = [];
     var incl: u8[>..] = [];
     var paths: u8[>..] = [];
+    var pr_tmp_buf: u8[>..] = [];
+    var pr_tmp_pat_at: i64[>..] = [];
+    var pr_tmp_pat_end: i64[>..] = [];
+    var pr_tmp_id_at: i64[>..] = [];
+    var pr_tmp_id_end: i64[>..] = [];
     // The bits of the keys that the file held. A key that comes twice
     // is a fault that names the key.
     var seen: i64 = 0;
@@ -249,9 +429,15 @@ fn read_config(text: const u8[:], mask: i64, o: Options&,
             } else {
                 let lvl = profile_of_name(v);
                 if lvl < 0 {
-                    config_bad(err, "profile", "default, strict or all");
+                    config_bad(err, "profile", "default, strict, all or wing");
                     bad = true;
                 } else if (mask & bit) == 0 { prof = lvl; }
+            }
+        } else if key == "path_rules" {
+            if !read_path_rules(r, scratch, pr_tmp_buf, pr_tmp_pat_at,
+                                pr_tmp_pat_end, pr_tmp_id_at, pr_tmp_id_end,
+                                err) {
+                bad = true;
             }
         } else {
             format(err, "the config file holds the unknown key ", key, "\n");
@@ -272,5 +458,13 @@ fn read_config(text: const u8[:], mask: i64, o: Options&,
     if excl.len > 0 && !apply_ids(excl[..], true, err) { return false; }
     if incl.len > 0 && !apply_ids(incl[..], false, err) { return false; }
     if paths.len > 0 { config_paths(paths[..]); }
+    if (mask & CFG_PATH_RULES) == 0 && pr_tmp_pat_at.len > 0 {
+        var pi: i64 = 0;
+        while pi < pr_tmp_pat_at.len {
+            path_rule_add(pr_tmp_buf[pr_tmp_pat_at[pi]..pr_tmp_pat_end[pi]],
+                          pr_tmp_buf[pr_tmp_id_at[pi]..pr_tmp_id_end[pi]]);
+            pi = pi + 1;
+        }
+    }
     return true;
 }

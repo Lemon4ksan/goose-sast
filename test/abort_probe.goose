@@ -4,7 +4,6 @@
 import std;
 import os;
 import sast from "..";
-import semver from "rekanalar/goose-semver@v1.0.1";
 
 fn main() {
     let a = args();

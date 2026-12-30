@@ -11,10 +11,13 @@ import bidi_marks_tests;
 import reg_must_tests;
 import ledger_tests;
 import fp_regression_tests;
+import semver_tests;
+import goose_rules_tests;
+import type_ffi_tests;
+import config_ux_tests;
 import sast_checks;
 import os;
 import json;
-import semver from "rekanalar/goose-semver@v1.0.1";
 
 fn main() {
     baseline_tests::baseline_tests();
@@ -25,6 +28,10 @@ fn main() {
     reg_must_tests::reg_must_tests();
     ledger_tests::ledger_tests();
     fp_regression_tests::fp_regression_tests();
+    semver_tests::semver_tests();
+    goose_rules_tests::goose_rules_tests();
+    type_ffi_tests::type_ffi_tests();
+    config_ux_tests::config_ux_tests();
     if sast_checks::fails > 0 {
         print("FAILED: ", sast_checks::fails, " check(s)");
         return 1;

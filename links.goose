@@ -39,3 +39,31 @@ fn read_bounded(path: const u8[:], max: i64, out: u8[>..]&) -> bool {
     if size < 0 || size > max { return false; }
     return read_file(path, out);
 }
+
+// The C calls that run git without a shell to collect changed file paths.
+// Each takes one slice argument to stay compatible with TinyCC JIT on arm64.
+extern fn gs_sast_git_changed(ref: const u8[:]) -> i64;
+extern fn gs_sast_git_copy(dst: u8[:]) -> i64;
+
+// git_changed runs git and appends newline-separated changed paths to out.
+// When ref is empty, it runs `git diff --name-only HEAD` and
+// `git ls-files --others --exclude-standard`. When ref is non-empty, it runs
+// `git diff --name-only <ref>...HEAD --`. Returns false if ref is invalid or
+// git exits non-zero.
+fn git_changed(ref: const u8[:], out: u8[>..]&) -> bool {
+    let n = gs_sast_git_changed(ref);
+    if n < 0 { return false; }
+    if n == 0 {
+        var empty: u8[1] = [0];
+        gs_sast_git_copy(empty[0..0]);
+        return true;
+    }
+    let start = out.len;
+    out.resize(start + n, 0);
+    let got = gs_sast_git_copy(out[start..start + n]);
+    if got != n {
+        out.resize(start, 0);
+        return false;
+    }
+    return true;
+}
